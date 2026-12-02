@@ -1,0 +1,2357 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>彰師大寶山校區 - 生活採買助手</title>
+
+  <!-- Google Fonts: Noto Sans TC & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            },
+            accent: {
+              50: '#fff7ed',
+              100: '#ffedd5',
+              500: '#f97316',
+              600: '#ea580c',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Leaflet.js CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Tesseract.js v5 CDN (本地端繁中+英文 OCR 辨識) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    #map {
+      height: 360px;
+      width: 100%;
+      z-index: 10;
+      border-radius: 1rem;
+    }
+
+    .fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+    }
+    .alert-pulse {
+      animation: pulseBorder 2s infinite;
+    }
+
+    @keyframes gpsPulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.75); }
+      70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(37, 99, 235, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+    .gps-dot-pulse {
+      animation: gpsPulse 2s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-24 sm:pb-14">
+
+  <!-- Toast 訊息通知容器 -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs sm:max-w-sm pointer-events-none"></div>
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-gradient-to-r from-brand-800 via-brand-700 to-teal-700 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="bg-white/15 backdrop-blur-sm p-2 rounded-xl border border-white/20 shrink-0">
+            <i data-lucide="shopping-bag" class="w-6 h-6 text-amber-300"></i>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-xl font-bold tracking-tight">彰師大寶山校區 - 生活採買助手</h1>
+            <p class="text-[11px] sm:text-xs text-teal-100/90 mt-0.5">行前預算規劃 · 山路動線建議 · 1km即時GPS防漏 · 收據OCR核對</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 頂部即時 GPS 狀態指示膠囊 & 預算摘要 -->
+      <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div id="header-gps-pill" class="inline-flex items-center gap-1.5 bg-white/15 backdrop-blur-xs px-3 py-1.5 rounded-xl border border-white/20 text-xs font-bold transition-all">
+          <span id="header-gps-dot" class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+          <span id="header-gps-text">📡 GPS 定位中...</span>
+          <button type="button" id="header-gps-retry-btn" onclick="startImmediateGpsTracking()" class="hidden ml-1 px-2 py-0.5 bg-white text-rose-700 hover:bg-rose-50 rounded-lg text-[11px] font-extrabold shadow-2xs transition-colors">
+            重試定位
+          </button>
+        </div>
+
+        <div class="hidden md:flex items-center gap-2.5 bg-white/10 px-3 py-1.5 rounded-xl border border-white/15 text-xs">
+          <span id="header-campus-badge" class="font-semibold">⛰️ 寶山校區</span>
+          <span class="text-white/30">|</span>
+          <span id="header-budget-badge" class="font-semibold text-emerald-200">$0 / $1,000</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 四步驟引導 Stepper 導覽列 -->
+    <div class="bg-white text-slate-700 border-b border-slate-200 shadow-sm">
+      <div class="max-w-5xl mx-auto px-2 sm:px-4">
+        <nav aria-label="Progress" class="grid grid-cols-4 gap-1 py-2">
+          <button onclick="goToStep(1)" id="step-tab-1" class="step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center">
+            <span id="step-num-1" class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors">1</span>
+            <div class="flex flex-col sm:items-start">
+              <span class="text-xs sm:text-sm font-bold leading-tight">清單與預算</span>
+              <span class="hidden lg:inline text-[11px] text-slate-400">行前準備</span>
+            </div>
+          </button>
+
+          <button onclick="goToStep(2)" id="step-tab-2" class="step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center">
+            <span id="step-num-2" class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors">2</span>
+            <div class="flex flex-col sm:items-start">
+              <span class="text-xs sm:text-sm font-bold leading-tight">交通與商家</span>
+              <span class="hidden lg:inline text-[11px] text-slate-400">方案媒合</span>
+            </div>
+          </button>
+
+          <button onclick="goToStep(3)" id="step-tab-3" class="step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center">
+            <span id="step-num-3" class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors">3</span>
+            <div class="flex flex-col sm:items-start">
+              <span class="text-xs sm:text-sm font-bold leading-tight">路線與指引</span>
+              <span class="hidden lg:inline text-[11px] text-slate-400">動線最佳化</span>
+            </div>
+          </button>
+
+          <button onclick="goToStep(4)" id="step-tab-4" class="step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center">
+            <span id="step-num-4" class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors">4</span>
+            <div class="flex flex-col sm:items-start">
+              <span class="text-xs sm:text-sm font-bold leading-tight">導航與核對</span>
+              <span class="hidden lg:inline text-[11px] text-slate-400">出門實戰模式</span>
+            </div>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要內容區塊 -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 pt-5 pb-8">
+
+    <!-- ========================================== -->
+    <!-- 第一步：清單與預算（行前準備）              -->
+    <!-- ========================================== -->
+    <section id="step-content-1" class="step-panel fade-in space-y-5">
+      
+      <!-- 1. 起點地址設定 & 2. 採買預算控制 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        
+        <!-- 起點校區設定卡片 -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                <span class="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><i data-lucide="map-pin" class="w-4 h-4"></i></span>
+                起點地址設定
+              </h2>
+              <span class="text-xs font-medium text-brand-700 bg-brand-50 px-2.5 py-1 rounded-full">雙校區快速切換</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 mb-3">
+              <button type="button" onclick="selectCampus('baoshan')" id="btn-campus-baoshan" class="p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">⛰️ 彰師大寶山校區</span>
+                  <span id="check-campus-baoshan" class="w-4 h-4 rounded-full bg-brand-600 text-white flex items-center justify-center text-[10px]">✓</span>
+                </div>
+                <span class="text-[11px] opacity-80">師大路2號 · 預設起點</span>
+              </button>
+
+              <button type="button" onclick="selectCampus('jinde')" id="btn-campus-jinde" class="p-3.5 rounded-xl border-2 text-left transition-all flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-sm">🏫 彰師大進德校區</span>
+                  <span id="check-campus-jinde" class="hidden w-4 h-4 rounded-full bg-brand-600 text-white items-center justify-center text-[10px]">✓</span>
+                </div>
+                <span class="text-[11px] opacity-80">進德路1號 · 校本部</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/70 flex items-start gap-2.5 text-xs text-slate-600">
+            <i data-lucide="navigation" class="w-4 h-4 text-brand-600 shrink-0 mt-0.5"></i>
+            <div>
+              <div class="font-semibold text-slate-800" id="campus-address-text">500彰化縣彰化市桃源里師大路2號（彰師大寶山校區）</div>
+              <div class="text-[11px] text-slate-400 mt-0.5" id="campus-coords-text">校區座標：24.0666, 120.5583</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 採買預算控制卡片 -->
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                <span class="p-1.5 bg-accent-50 text-accent-600 rounded-lg"><i data-lucide="wallet" class="w-4 h-4"></i></span>
+                採買預算控制
+              </h2>
+              <div class="flex items-center gap-1.5">
+                <label for="budget-input" class="text-xs text-slate-500 font-medium">預算上限 (NT$)</label>
+                <input type="number" id="budget-input" min="0" step="50" value="1000" oninput="updateBudget(this.value)"
+                  class="w-28 px-2.5 py-1.5 text-right font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-sm" />
+              </div>
+            </div>
+
+            <div class="flex items-baseline justify-between mb-2">
+              <div>
+                <span class="text-xs text-slate-500">目前清單總計</span>
+                <div class="text-2xl font-extrabold text-slate-800" id="total-amount-display">$0</div>
+              </div>
+              <div class="text-right">
+                <span class="text-xs text-slate-500">設定預算</span>
+                <div class="text-sm font-semibold text-slate-600" id="budget-limit-display">$1,000</div>
+              </div>
+            </div>
+
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden mb-3 border border-slate-200/60">
+              <div id="budget-progress-bar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="budget-status-banner" class="rounded-xl p-3 text-xs font-bold flex items-center justify-between bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span id="budget-status-text">✅ 控制在預算內（剩餘 $1,000）</span>
+            <span id="budget-percent-text" class="px-2 py-0.5 bg-white/80 rounded-md">0%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 採買清單管理卡片 -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><i data-lucide="list-checks" class="w-5 h-5"></i></span>
+              採買清單管理
+              <span id="item-count-badge" class="text-xs bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-semibold">0 項商品</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">支援備忘錄批量貼上、自動估價與拿取屬性分類（影響第三步店內動線）。</p>
+          </div>
+
+          <!-- 歷史紀錄操作鈕 -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="saveCurrentToHistory()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 rounded-xl text-xs font-bold transition-colors">
+              <i data-lucide="save" class="w-4 h-4"></i>
+              💾 保存為歷史紀錄
+            </button>
+            <button type="button" onclick="toggleHistoryDrawer()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors">
+              <i data-lucide="history" class="w-4 h-4"></i>
+              📜 歷史紀錄 (<span id="history-count">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- 歷史紀錄展開面板 (預設隱藏) -->
+        <div id="history-drawer" class="hidden bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3 fade-in">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="clock" class="w-4 h-4 text-brand-600"></i>
+              已儲存的採買歷史紀錄
+            </h3>
+            <button type="button" onclick="toggleHistoryDrawer()" class="text-xs text-slate-400 hover:text-slate-600 px-2 py-1">關閉 ✕</button>
+          </div>
+          <div id="history-list-container" class="space-y-2 max-h-60 overflow-y-auto"></div>
+        </div>
+
+        <!-- 一鍵組合 (Presets) -->
+        <div class="bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/70">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <span class="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-accent-500"></i>
+              一鍵快速代入常見組合（點擊直接加入目前清單）：
+            </span>
+            <button type="button" onclick="clearAllItems()" class="text-xs text-rose-500 hover:text-rose-700 font-medium underline">清空全部清單</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button type="button" onclick="applyPreset('dorm')" class="flex items-center justify-between p-3.5 bg-white hover:bg-amber-50/70 border border-slate-200 hover:border-amber-300 rounded-xl transition-all text-left group shadow-2xs">
+              <div>
+                <div class="text-sm font-bold text-slate-800 group-hover:text-amber-700">🍜 宿舍常見儲糧</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">泡麵、餅乾、保久乳、麥片</div>
+              </div>
+              <span class="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-1 rounded-lg">+4項</span>
+            </button>
+
+            <button type="button" onclick="applyPreset('fresh')" class="flex items-center justify-between p-3.5 bg-white hover:bg-sky-50/70 border border-slate-200 hover:border-sky-300 rounded-xl transition-all text-left group shadow-2xs">
+              <div>
+                <div class="text-sm font-bold text-slate-800 group-hover:text-sky-700">🍎 水果冰品生鮮</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">香蕉、蘋果、冷凍水餃、家庭號冰淇淋</div>
+              </div>
+              <span class="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-1 rounded-lg">+4項</span>
+            </button>
+
+            <button type="button" onclick="applyPreset('daily')" class="flex items-center justify-between p-3.5 bg-white hover:bg-teal-50/70 border border-slate-200 hover:border-teal-300 rounded-xl transition-all text-left group shadow-2xs">
+              <div>
+                <div class="text-sm font-bold text-slate-800 group-hover:text-teal-700">🧹 日用品打掃</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">抽取式衛生紙、洗衣精、垃圾袋、洗碗精</div>
+              </div>
+              <span class="text-xs font-bold text-teal-600 bg-teal-50 px-2 py-1 rounded-lg">+4項</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 上方主區：📋 貼上備忘錄快速匯入 -->
+        <div class="bg-gradient-to-br from-brand-50/90 to-teal-50/50 p-4 rounded-2xl border-2 border-brand-200/80 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+            <label for="memo-import-input" class="text-sm font-extrabold text-brand-900 flex items-center gap-1.5">
+              <span>📋 貼上備忘錄快速匯入</span>
+              <span class="text-[11px] font-bold bg-brand-600 text-white px-2 py-0.5 rounded-full">主力推薦 · 自動估價與分類</span>
+            </label>
+            <span class="text-[11px] text-brand-700 font-medium">支援換行、頓號、逗號、空白分隔，自動解析數量（如 x2、3包）</span>
+          </div>
+
+          <textarea id="memo-import-input" rows="3"
+            placeholder="直接貼上 LINE 或手機備忘錄清單，例如：&#10;衛生紙*2、洗衣精、洗髮精、牙膏&#10;鮮奶 2瓶, 冷凍水餃, 延長線"
+            class="w-full p-3 bg-white border border-brand-300 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 leading-relaxed"></textarea>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+              <span class="font-bold text-slate-700">自動識別：</span>
+              <span class="bg-white px-2 py-0.5 rounded-md border border-slate-200">💡 內建日用品市場參考價</span>
+              <span class="bg-white px-2 py-0.5 rounded-md border border-slate-200">🏷️ 未收錄自動標記「估」</span>
+              <span class="bg-white px-2 py-0.5 rounded-md border border-slate-200">🧭 自動歸類常溫/重物/冷凍</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="document.getElementById('memo-import-input').value = ''"
+                class="px-3 py-2.5 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 font-bold rounded-xl text-xs transition-colors">
+                清除文字
+              </button>
+              <button type="button" onclick="handleMemoImport()"
+                class="flex-1 sm:flex-initial px-5 py-2.5 bg-brand-600 hover:bg-brand-700 active:scale-[0.98] text-white font-bold rounded-xl text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-1.5">
+                <i data-lucide="wand-2" class="w-4 h-4"></i>
+                一鍵解析並匯入清單
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 下方輔助區：➕ 手動單筆新增 -->
+        <div class="bg-slate-50/90 p-3.5 rounded-xl border border-slate-200/90 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <span>➕ 手動單筆新增</span>
+              <span class="text-[11px] font-normal text-slate-500">（臨時補加或指定精確單價）</span>
+            </span>
+          </div>
+          <form id="add-item-form" onsubmit="handleAddItem(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-4">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">商品名稱 *</label>
+              <input type="text" id="new-item-name" required placeholder="例如：抽取式衛生紙"
+                class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+            </div>
+
+            <div class="grid grid-cols-2 sm:col-span-4 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">單價 (留空自動估)</label>
+                <input type="number" id="new-item-price" min="1" step="1" placeholder="自動估價"
+                  class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">數量</label>
+                <input type="number" id="new-item-qty" required min="1" value="1"
+                  class="w-full px-3 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+              </div>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">拿取屬性</label>
+              <select id="new-item-attr" class="w-full px-2.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <option value="auto">✨ 自動判斷</option>
+                <option value="normal">📦 常溫一般</option>
+                <option value="heavy">🏋️ 重物置底</option>
+                <option value="frozen">❄️ 冷凍後拿</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2 flex items-end">
+              <button type="submit" class="w-full py-2.5 px-3 bg-slate-800 hover:bg-slate-900 active:scale-[0.98] text-white font-bold rounded-xl text-sm shadow-2xs transition-all flex items-center justify-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                新增品項
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 清單列表容器 -->
+        <div id="shopping-list-container" class="space-y-2.5"></div>
+      </div>
+
+      <!-- 桌機版底部導覽按鈕 -->
+      <div class="hidden sm:flex justify-end pt-2">
+        <button type="button" onclick="goToStep(2)" class="inline-flex items-center gap-2 px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all">
+          下一步：選擇交通與商家
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </section>
+
+
+    <!-- ========================================== -->
+    <!-- 第二步：交通與商家（方案媒合）              -->
+    <!-- ========================================== -->
+    <section id="step-content-2" class="step-panel hidden fade-in space-y-6">
+      
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+        <div class="mb-4">
+          <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+            <span class="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><i data-lucide="compass" class="w-5 h-5"></i></span>
+            選擇本次採買交通工具
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">系統將依據您設定的出發校區與交通工具（寶山校區考量八卦山山路係數），動態估算前往各賣場的時間。</p>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="transport-cards-grid"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="p-1.5 bg-accent-50 text-accent-600 rounded-lg"><i data-lucide="store" class="w-5 h-5"></i></span>
+              選擇目標採買商家（彰師大周邊精選）
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">出發校區：<strong id="step2-origin-label" class="text-brand-700">彰師大寶山校區</strong> · 交通方式：<strong id="step2-transport-label" class="text-accent-600">🛵 機車</strong></p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5" id="store-cards-grid"></div>
+      </div>
+
+      <div class="hidden sm:flex items-center justify-between pt-2">
+        <button type="button" onclick="goToStep(1)" class="inline-flex items-center gap-2 px-5 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-xl transition-all">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          上一步：清單與預算
+        </button>
+        <button type="button" onclick="goToStep(3)" class="inline-flex items-center gap-2 px-6 py-3 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all">
+          下一步：查看店內動線指引
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </section>
+
+
+    <!-- ========================================== -->
+    <!-- 第三步：路線與指引（動線最佳化）            -->
+    <!-- ========================================== -->
+    <section id="step-content-3" class="step-panel hidden fade-in space-y-6">
+
+      <div id="bus-reminder-banner" class="hidden bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-2xl p-5 shadow-md border border-amber-400">
+        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div class="flex items-start gap-3.5">
+            <div class="p-2.5 bg-white/20 rounded-xl shrink-0 mt-0.5">
+              <i data-lucide="bus" class="w-6 h-6 text-white"></i>
+            </div>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-extrabold uppercase tracking-wider bg-white/25 px-2 py-0.5 rounded-md">公車族專屬防退冰提醒</span>
+                <h3 class="font-bold text-base">🚌 彰化客運 2 路班次查詢提醒</h3>
+              </div>
+              <p class="text-sm text-amber-50 mt-1.5 leading-relaxed">
+                公車班距較長（約 30～60 分鐘一班），建議<strong>拿取冷凍品前先查詢「彰化客運 2 路」即時動態時刻表</strong>，抓準公車快到站前 10 分鐘再拿取冷凍水餃與冰淇淋前往結帳，避免在站牌久候退冰！
+              </p>
+            </div>
+          </div>
+          <a href="https://www.taiwanbus.tw/eBUSPage/Query/QueryResult.aspx?rno=00020&rn=2&lan=C" target="_blank" rel="noopener noreferrer"
+            class="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 bg-white text-orange-600 hover:bg-orange-50 font-bold text-xs rounded-xl shadow-sm transition-colors">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            查詢彰化客運 2 路動態
+          </a>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/80">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><i data-lucide="route" class="w-5 h-5"></i></span>
+              店內最佳拿取順序（防壓壞 × 防退冰動線）
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">目標賣場：<strong id="step3-store-name" class="text-brand-700">全聯福利中心 彰化進德店</strong> · 點擊品項可直接預先勾選</p>
+          </div>
+          <span class="text-xs font-semibold bg-brand-50 text-brand-700 px-3 py-1.5 rounded-xl self-start sm:self-auto">
+            依序拿取，結帳最順暢
+          </span>
+        </div>
+
+        <div class="relative pl-6 sm:pl-8 border-l-2 border-dashed border-slate-300 space-y-6 ml-3" id="picking-timeline-container"></div>
+      </div>
+
+      <div class="bg-gradient-to-br from-teal-50 to-emerald-50/70 rounded-2xl p-5 border border-teal-200/80 shadow-2xs">
+        <h3 class="text-base font-bold text-teal-900 flex items-center gap-2 mb-3.5">
+          <span class="p-1.5 bg-teal-600 text-white rounded-lg"><i data-lucide="heart-handshake" class="w-4 h-4"></i></span>
+          彰師大寶山校區 · 貼心採買與山路安全叮嚀
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div class="bg-white/90 p-3.5 rounded-xl border border-teal-100">
+            <div class="font-bold text-sm text-slate-800 mb-1 flex items-center gap-1.5">
+              <span>🛍️</span> 自備大環保袋與保冰袋
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              建議攜帶 1～2 個大容量耐用購物袋，若有購買冷凍水餃、鮮奶或家庭號冰淇淋，務必自備保冰袋應對回程上山車程。
+            </p>
+          </div>
+
+          <div class="bg-white/90 p-3.5 rounded-xl border border-teal-100">
+            <div class="font-bold text-sm text-slate-800 mb-1 flex items-center gap-1.5">
+              <span>⛰️</span> 八卦山山路騎乘載重安全
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              師大路往返寶山校區坡度較陡且彎道多！<strong>重物（衛生紙串、洗衣精、大瓶保久乳）請穩固放置於機車腳踏板</strong>，切勿懸掛於左右手把以免龍頭偏移；下坡請善用前後煞車減速。
+            </p>
+          </div>
+
+          <div class="bg-white/90 p-3.5 rounded-xl border border-teal-100">
+            <div class="font-bold text-sm text-slate-800 mb-1 flex items-center gap-1.5">
+              <span>🧾</span> 結帳準備收據 OCR 核對
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              結帳時可索取電子發票證明聯或交易明細，下一步可使用內建「相機拍照 / 上傳收據 OCR」一鍵自動劃掉已買商品！
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden sm:flex items-center justify-between pt-2">
+        <button type="button" onclick="goToStep(2)" class="inline-flex items-center gap-2 px-5 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-xl transition-all">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          上一步：交通與商家
+        </button>
+        <button type="button" onclick="goToStep(4)" class="inline-flex items-center gap-2 px-6 py-3 bg-accent-600 hover:bg-accent-700 text-white font-bold rounded-xl shadow-md hover:shadow-lg transition-all">
+          進入第四步：出門實戰模式
+          <i data-lucide="navigation-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </section>
+
+
+    <!-- ========================================== -->
+    <!-- 第四步：導航與實戰核對（出門實戰模式）      -->
+    <!-- ========================================== -->
+    <section id="step-content-4" class="step-panel hidden fade-in space-y-5">
+
+      <div id="geofence-alert-banner" class="hidden rounded-2xl p-4 sm:p-5 border-2 transition-all"></div>
+
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="p-1.5 bg-rose-50 text-rose-600 rounded-lg"><i data-lucide="radar" class="w-5 h-5"></i></span>
+              即時 GPS 導航與 1 公里防漏警戒圈
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              紅色圓圈為目標賣場周圍 <strong>1.0 公里（1000m）</strong>警戒範圍，進入範圍若仍有未買商品將自動發出提醒。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="recenterMap()"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 text-xs font-bold rounded-xl transition-all">
+              <i data-lucide="crosshair" class="w-4 h-4"></i>
+              🎯 重新置中地圖
+            </button>
+
+            <a id="google-maps-link" href="#" target="_blank" rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-xs transition-all">
+              <i data-lucide="map" class="w-4 h-4 text-emerald-400"></i>
+              🗺️ 開啟 Google Maps 外部導航
+            </a>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div class="md:col-span-6 flex items-center gap-3.5">
+            <div id="distance-indicator-icon" class="w-12 h-12 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center shrink-0 font-bold">
+              <i data-lucide="navigation" class="w-6 h-6"></i>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-slate-500">目前距離「<span id="map-target-store-name" class="text-slate-700">目標賣場</span>」</div>
+              <div class="flex flex-wrap items-baseline gap-2 mt-0.5">
+                <span id="live-distance-display" class="text-2xl font-extrabold text-slate-800">等待 GPS 定位...</span>
+                <span id="geofence-status-pill" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600">尚未取得座標</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="md:col-span-6 bg-white p-3.5 rounded-xl border border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5" id="gps-hardware-status">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse inline-block"></span>
+                GPS 自動連線中...
+              </span>
+              <span id="gps-accuracy-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                精準度：--
+              </span>
+            </div>
+            <p id="gps-guidance-text" class="text-[11px] text-slate-500 leading-relaxed">
+              系統已於開啟網頁時自動請求裝置 GPS 定位權限，移動時將即時更新您的座標與 1km 防漏警戒圈狀態。
+            </p>
+          </div>
+        </div>
+
+        <div class="relative rounded-2xl overflow-hidden border border-slate-300 shadow-inner">
+          <div id="map"></div>
+          <div class="absolute bottom-3 left-3 z-20 bg-white/95 backdrop-blur-xs px-3 py-2 rounded-xl shadow-md border border-slate-200 text-[11px] space-y-1">
+            <div class="flex items-center gap-2 font-medium text-slate-700">
+              <span class="w-3 h-3 rounded-full bg-blue-600 inline-block border-2 border-white shadow-2xs"></span> 您的真實 GPS 位置
+            </div>
+            <div class="flex items-center gap-2 font-medium text-slate-700">
+              <span class="w-3 h-3 rounded-full bg-blue-500/20 border border-blue-400 inline-block"></span> GPS 精準度誤差範圍
+            </div>
+            <div class="flex items-center gap-2 font-medium text-slate-700">
+              <span class="w-3 h-3 rounded-full bg-rose-600 inline-block border-2 border-white shadow-2xs"></span> 目標採買賣場
+            </div>
+            <div class="flex items-center gap-2 font-medium text-rose-600">
+              <span class="w-3 h-3 rounded-full bg-rose-500/30 border border-rose-500 inline-block"></span> 1.0 公里防漏警戒圈
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下半部：真實收據拍照/上傳 OCR 掃描 + 實戰核對清單 -->
+      <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <span class="p-1.5 bg-brand-50 text-brand-600 rounded-lg"><i data-lucide="scan-line" class="w-5 h-5"></i></span>
+              實戰核對清單 & 收據自動劃掉（OCR）
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">點擊商品可直接打勾劃掉，或拍攝結帳收據（支援繁中＋英文辨識）自動比對核銷！</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="file" id="receipt-file-input" accept="image/*" capture="environment" class="hidden" onchange="handleReceiptUpload(event)" />
+
+            <button type="button" onclick="document.getElementById('receipt-file-input').click()"
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 bg-accent-600 hover:bg-accent-700 active:scale-[0.98] text-white text-xs sm:text-sm font-bold rounded-xl shadow-sm transition-all">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+              📷 拍照 / 上傳收據自動劃掉清單
+            </button>
+          </div>
+        </div>
+
+        <!-- 誤判保險提示橫幅 (OCR 自動劃掉後顯示，支援查看原始文字與一鍵復原) -->
+        <div id="ocr-insurance-banner" class="hidden rounded-2xl p-4 bg-amber-50 border-2 border-amber-400 text-amber-950 shadow-sm fade-in">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-2.5">
+              <span class="text-lg shrink-0 mt-0.5">🛡️</span>
+              <div class="text-xs sm:text-sm leading-relaxed">
+                <span class="font-extrabold text-amber-900">本次收據自動劃掉了：</span>
+                <span id="ocr-insurance-items" class="font-bold text-rose-700 underline decoration-amber-400 underline-offset-2"></span>
+                <div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <button type="button" onclick="toggleOcrRawPanel()"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg font-bold transition-colors">
+                    <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                    點此查看辨識原始文字
+                  </button>
+                  <button type="button" onclick="undoLastOcrCheck()"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold shadow-2xs transition-colors">
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                    一鍵復原
+                  </button>
+                </div>
+              </div>
+            </div>
+            <button type="button" onclick="dismissOcrInsuranceBanner()" class="self-end sm:self-center text-xs text-amber-700 hover:text-amber-950 px-2 py-1 font-bold">
+              確認無誤 ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- OCR 辨識進度與結果預覽面板 (預設隱藏) -->
+        <div id="ocr-panel" class="hidden bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3 fade-in">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700 flex items-center gap-2" id="ocr-status-title">
+              <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-600"></i>
+              正在初始化 Tesseract.js OCR 辨識引擎...
+            </span>
+            <button type="button" onclick="closeOcrPanel()" class="text-xs text-slate-400 hover:text-slate-600 px-2 py-1">關閉 ✕</button>
+          </div>
+          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div id="ocr-progress-bar" class="h-full bg-brand-600 transition-all duration-200" style="width: 10%"></div>
+          </div>
+          <div id="ocr-result-box" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div class="bg-white p-3 rounded-xl border border-slate-200">
+              <div class="text-[11px] font-bold text-slate-500 mb-1">📄 OCR 辨識出的收據原始文字：</div>
+              <pre id="ocr-raw-text" class="text-xs text-slate-700 whitespace-pre-wrap font-mono bg-slate-50 p-2 rounded-lg max-h-36 overflow-y-auto"></pre>
+            </div>
+            <div class="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200 flex flex-col justify-center">
+              <div class="text-[11px] font-bold text-emerald-800 mb-1">✅ 泛稱同義詞比對結果：</div>
+              <p id="ocr-match-summary" class="text-xs text-emerald-700 leading-relaxed"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 採買完成度進度條 -->
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold text-slate-800">採買進度：</span>
+              <span id="checklist-progress-badge" class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-800">已買 0 / 總數 0</span>
+            </div>
+            <div class="flex items-center gap-3 text-xs">
+              <span class="text-slate-500">已花費：<strong id="checked-amount-display" class="text-emerald-600">$0</strong> / 預算總計 <strong id="checklist-total-display" class="text-slate-700">$0</strong></span>
+              <button type="button" onclick="resetAllChecked()" class="text-slate-400 hover:text-slate-600 underline">全部重設</button>
+            </div>
+          </div>
+          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div id="checklist-progress-bar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 實戰核對清單列表 -->
+        <div id="practical-checklist-container" class="space-y-2.5"></div>
+      </div>
+
+      <div class="hidden sm:flex items-center justify-between pt-2">
+        <button type="button" onclick="goToStep(3)" class="inline-flex items-center gap-2 px-5 py-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-xl transition-all">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          上一步：路線與指引
+        </button>
+        <button type="button" onclick="goToStep(1)" class="inline-flex items-center gap-2 px-5 py-3 bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 font-bold rounded-xl transition-all">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          回到第一步編輯清單
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 手機端單手操作友善：底部固定快捷進度/導航操作列 -->
+  <div id="mobile-bottom-bar" class="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] flex items-center justify-between gap-2">
+    <button type="button" id="mobile-prev-btn" onclick="handleMobilePrev()" class="px-3.5 py-2.5 bg-slate-100 active:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1 shrink-0">
+      <i data-lucide="chevron-left" class="w-4 h-4"></i>
+      上一步
+    </button>
+
+    <div class="text-center flex-1 min-w-0">
+      <div class="text-[11px] font-extrabold text-slate-800 truncate" id="mobile-bar-title">第 1 步 · 清單與預算</div>
+      <div class="text-[10px] font-semibold text-brand-600 truncate" id="mobile-bar-subtitle">總計 $0 / 預算 $1,000</div>
+    </div>
+
+    <button type="button" id="mobile-next-btn" onclick="handleMobileNext()" class="px-4 py-2.5 bg-brand-600 active:bg-brand-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 shadow-xs shrink-0">
+      <span id="mobile-next-text">下一步</span>
+      <i data-lucide="chevron-right" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- 編輯品項彈窗 (Modal) -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200 fade-in space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <span class="p-1.5 bg-amber-50 text-amber-600 rounded-lg"><i data-lucide="pencil" class="w-4 h-4"></i></span>
+          編輯採買品項
+        </h3>
+        <button type="button" onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+      </div>
+
+      <form onsubmit="saveEditedItem(event)" class="space-y-3.5">
+        <input type="hidden" id="edit-item-id" />
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">商品名稱</label>
+          <input type="text" id="edit-item-name" required class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">單價 (NT$)</label>
+            <input type="number" id="edit-item-price" required min="1" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">數量</label>
+            <input type="number" id="edit-item-qty" required min="1" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">拿取屬性（影響店內動線）</label>
+          <select id="edit-item-attr" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="normal">📦 常溫一般（第一站先拿）</option>
+            <option value="heavy">🏋️ 重物置底（第二站放置車底）</option>
+            <option value="frozen">❄️ 冷凍後拿（第三站結帳前最後拿）</option>
+          </select>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl">取消</button>
+          <button type="submit" class="px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl shadow-xs">儲存修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- JavaScript 核心邏輯 -->
+  <script>
+    // ==========================================
+    // 1. 基礎資料庫與真實座標常數設定
+    // ==========================================
+    const STORAGE_KEY = 'ncue_shopping_v3';
+    const HISTORY_KEY = 'ncue_shopping_history_v3';
+
+    const CAMPUSES = {
+      baoshan: {
+        id: 'baoshan',
+        name: '彰師大寶山校區',
+        shortName: '寶山校區',
+        emoji: '⛰️',
+        address: '500彰化縣彰化市桃源里師大路2號（彰師大寶山校區）',
+        lat: 24.0666,
+        lng: 120.5583,
+        isMountain: true
+      },
+      jinde: {
+        id: 'jinde',
+        name: '彰師大進德校區',
+        shortName: '進德校區',
+        emoji: '🏫',
+        address: '500彰化縣彰化市進德路1號（彰師大進德校區）',
+        lat: 24.0815,
+        lng: 120.5582,
+        isMountain: false
+      }
+    };
+
+    const TRANSPORTS = [
+      { id: 'scooter', icon: '🛵', name: '機車', desc: '機動性高 · 寶山學生首選', speedKmh: 28, bufferMin: 2 },
+      { id: 'bus', icon: '🚌', name: '公車/客運', desc: '彰化客運 2 路 · 需留意班距', speedKmh: 18, bufferMin: 12 },
+      { id: 'car', icon: '🚗', name: '汽車', desc: '適合大宗採買 · 載重最穩', speedKmh: 26, bufferMin: 4 },
+      { id: 'walk_bike', icon: '🏃', name: '步行/自行車', desc: '運動減碳 · 適合輕量採買', speedKmh: 9, bufferMin: 1 }
+    ];
+
+    const STORES = [
+      {
+        id: 'pxmart_jinde',
+        name: '全聯福利中心 彰化進德店',
+        area: '彰化市進德路',
+        lat: 24.0805,
+        lng: 120.5568,
+        tags: ['生鮮齊全', '日用品豐富', '支援PX Pay'],
+        desc: '距離進德校區最近，生鮮蔬果、冷凍食品與宿舍日用品一應俱全。'
+      },
+      {
+        id: 'showba_dapu',
+        name: '小北百貨 彰化大埔店',
+        area: '彰化市大埔路',
+        lat: 24.0664,
+        lng: 120.5467,
+        tags: ['24小時營業', '五金生活百貨', '半夜急救站'],
+        desc: '寶山校區下山往大埔路即達，24小時營業，收納、清潔、文具五金超齊全。'
+      },
+      {
+        id: 'simei_jinde',
+        name: '喜美超市 進德店',
+        area: '彰化市進德路',
+        lat: 24.0792,
+        lng: 120.5559,
+        tags: ['平價生鮮', '零食飲料多', '在地超市'],
+        desc: '在地老牌平價生鮮超市，常有泡麵零食與生鮮肉品特惠活動。'
+      },
+      {
+        id: 'fongkang_dapu',
+        name: '楓康超市 大埔店',
+        area: '彰化市大埔路',
+        lat: 24.0652,
+        lng: 120.5463,
+        tags: ['生鮮熟食強', '大宗採買', '品質把關'],
+        desc: '大埔商圈大型生鮮超市，熟食便當、新鮮蔬果與大包裝家庭號商品選擇多。'
+      }
+    ];
+
+    const ATTRIBUTES = {
+      normal: {
+        id: 'normal',
+        label: '常溫一般',
+        icon: '📦',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        stepTitle: '① 先拿常溫品（常溫一般）',
+        stepDesc: '餅乾、泡麵、保久乳、乾貨與一般日用品，不易壓壞且無保冷時間壓力。',
+        stepColor: 'border-slate-400 bg-slate-50 text-slate-800'
+      },
+      heavy: {
+        id: 'heavy',
+        label: '重物置底',
+        icon: '🏋️',
+        badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
+        stepTitle: '② 再搬重物置底（重物置底）',
+        stepDesc: '抽取式衛生紙、洗衣精、大瓶飲料等，放置購物車底層或機車踏板下方穩固重心。',
+        stepColor: 'border-amber-500 bg-amber-50 text-amber-900'
+      },
+      frozen: {
+        id: 'frozen',
+        label: '冷凍後拿',
+        icon: '❄️',
+        badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+        stepTitle: '③ 結帳前最後拿冷凍品（冷凍後拿）',
+        stepDesc: '冷凍水餃、家庭號冰淇淋等低溫商品，最後拿取以縮短離開冷櫃時間。',
+        stepColor: 'border-sky-500 bg-sky-50 text-sky-900'
+      }
+    };
+
+    const PRESETS = {
+      dorm: [
+        { name: '泡麵', price: 85, qty: 1, attr: 'normal', isEstimated: false },
+        { name: '餅乾', price: 45, qty: 2, attr: 'normal', isEstimated: false },
+        { name: '保久乳', price: 115, qty: 1, attr: 'heavy', isEstimated: false },
+        { name: '麥片', price: 95, qty: 1, attr: 'normal', isEstimated: false }
+      ],
+      fresh: [
+        { name: '香蕉', price: 55, qty: 1, attr: 'normal', isEstimated: false },
+        { name: '蘋果', price: 99, qty: 1, attr: 'normal', isEstimated: false },
+        { name: '冷凍水餃', price: 129, qty: 1, attr: 'frozen', isEstimated: false },
+        { name: '家庭號冰淇淋', price: 149, qty: 1, attr: 'frozen', isEstimated: false }
+      ],
+      daily: [
+        { name: '抽取式衛生紙', price: 159, qty: 1, attr: 'heavy', isEstimated: false },
+        { name: '洗衣精', price: 115, qty: 1, attr: 'heavy', isEstimated: false },
+        { name: '垃圾袋', price: 45, qty: 1, attr: 'normal', isEstimated: false },
+        { name: '洗碗精', price: 55, qty: 1, attr: 'heavy', isEstimated: false }
+      ]
+    };
+
+    // 生活用品專屬自動估價表（涵蓋台灣賣場常見宿舍高頻日用品與食品）
+    const PRICE_DICTIONARY = [
+      { keywords: ['衛生紙', '抽取式', '面紙', '捲筒紙', '廚房紙巾'], price: 139, attr: 'heavy', synonyms: ['衛生紙', '抽取', '面紙', '舒潔', '五月花', '春風', '得意', '倍潔雅', '唯潔雅', '柔情', '紙巾'] },
+      { keywords: ['濕紙巾', '濕巾'], price: 49, attr: 'normal', synonyms: ['濕紙巾', '濕巾', '純水濕巾', '拭拭樂', '奈森克林'] },
+      { keywords: ['洗衣精', '洗衣球', '洗衣粉', '柔軟精', '漂白水'], price: 129, attr: 'heavy', synonyms: ['洗衣精', '洗衣球', '洗衣凝露', '洗衣膠囊', '洗衣粉', '柔軟精', '一匙靈', '白蘭', '橘子工坊', '毛寶', '熊寶貝', '汰漬', 'ariel'] },
+      { keywords: ['洗碗精', '洗潔精'], price: 59, attr: 'heavy', synonyms: ['洗碗精', '洗潔精', '沙拉脫', '白鴿', '泡舒', '妙管家', '橘子工坊'] },
+      { keywords: ['垃圾袋', '清潔袋'], price: 45, attr: 'normal', synonyms: ['垃圾袋', '清潔袋', '環保袋', '妙潔'] },
+      { keywords: ['菜瓜布', '海綿', '鋼刷'], price: 39, attr: 'normal', synonyms: ['菜瓜布', '海綿', '百利', '3m', '科技海綿'] },
+      { keywords: ['抹布', '擦拭布'], price: 35, attr: 'normal', synonyms: ['抹布', '擦拭布', '超細纖維布'] },
+      { keywords: ['保鮮膜', '夾鏈袋', '密實袋', '鋁箔紙'], price: 55, attr: 'normal', synonyms: ['保鮮膜', '夾鏈袋', '密實袋', '鋁箔', '妙潔', '楓康'] },
+      { keywords: ['洗髮精', '洗髮乳', '潤髮乳', '護髮'], price: 159, attr: 'heavy', synonyms: ['洗髮精', '洗髮乳', '洗髮露', '潤髮', '護髮', '海倫仙度絲', '潘婷', '多芬', '花王', '逸萱秀', '落建', '呂', 'clear', '飛柔'] },
+      { keywords: ['沐浴乳', '沐浴露', '肥皂', '香皂'], price: 149, attr: 'heavy', synonyms: ['沐浴乳', '沐浴露', '沐浴精', '香皂', '肥皂', '多芬', '澎澎', '蜜妮', 'biore', '依必朗', '麗仕', '嬌生'] },
+      { keywords: ['洗面乳', '潔面乳', '洗顏'], price: 119, attr: 'normal', synonyms: ['洗面乳', '潔面', '洗顏', '蜜妮', '專科', '曼秀雷敦', '露得清', '肌研'] },
+      { keywords: ['牙膏'], price: 79, attr: 'normal', synonyms: ['牙膏', '高露潔', '黑人', '好來', '舒酸定', '德恩奈', '百齡'] },
+      { keywords: ['牙刷', '電動牙刷頭'], price: 59, attr: 'normal', synonyms: ['牙刷', '刷頭', '高露潔', '歐樂b', 'oral', '黑人', '好來'] },
+      { keywords: ['衛生棉', '護墊', '棉條'], price: 89, attr: 'normal', synonyms: ['衛生棉', '護墊', '日用', '夜用', '蘇菲', '靠得住', '蕾妮亞', '好自在'] },
+      { keywords: ['衣架', '曬衣架', '晾衣夾'], price: 69, attr: 'normal', synonyms: ['衣架', '曬衣', '晾衣', '衣夾'] },
+      { keywords: ['電池', '3號電池', '4號電池', '鹼性電池'], price: 75, attr: 'normal', synonyms: ['電池', '鹼性', '碳鋅', '金頂', '國際牌', 'panasonic', '勁量'] },
+      { keywords: ['延長線', '插座', '轉接頭'], price: 299, attr: 'normal', synonyms: ['延長線', '插座', '電源線', '蓋世特', '群加', '太星電工', '中一電工'] },
+      { keywords: ['鮮奶', '鮮乳', '牛奶', '牛乳'], price: 92, attr: 'heavy', synonyms: ['鮮奶', '鮮乳', '牛奶', '牛乳', '林鳳營', '瑞穗', '光泉', '義美', '福樂', '初鹿', '萬丹'] },
+      { keywords: ['保久乳', '豆漿', '燕麥奶'], price: 115, attr: 'heavy', synonyms: ['保久乳', '豆漿', '豆奶', '燕麥奶', '光泉', '義美', '統一', '愛之味'] },
+      { keywords: ['泡麵', '拉麵', '乾麵', '拌麵', '碗麵'], price: 85, attr: 'normal', synonyms: ['泡麵', '拉麵', '乾麵', '拌麵', '碗麵', '統一', '味味a', '維力', '滿漢大餐', '來一客', '辛拉麵', '科學麵', '曾拌麵'] },
+      { keywords: ['餅乾', '洋芋片', '零食', '巧克力'], price: 45, attr: 'normal', synonyms: ['餅乾', '洋芋片', '樂事', '波的多', '品客', '可樂果', '乖乖', '義美', '孔雀', 'oreo'] },
+      { keywords: ['麥片', '燕麥片', '穀片'], price: 95, attr: 'normal', synonyms: ['麥片', '燕麥', '穀片', '桂格', '家樂氏'] },
+      { keywords: ['水餃', '冷凍水餃', '鍋貼', '湯圓'], price: 129, attr: 'frozen', synonyms: ['水餃', '餃', '鍋貼', '湯圓', '及第', '義美', '灣仔碼頭', '奇美', '桂冠'] },
+      { keywords: ['冰淇淋', '雪糕', '冰棒'], price: 149, attr: 'frozen', synonyms: ['冰淇淋', '雪糕', '冰棒', '杜老爺', '哈根達斯', '明治', '小美', '義美'] },
+      { keywords: ['雞胸肉', '冷凍雞', '冷凍食品', '微波食品'], price: 89, attr: 'frozen', synonyms: ['雞胸', '冷凍', '微波', '卜蜂', '大成'] },
+      { keywords: ['礦泉水', '瓶裝水', '茶', '飲料', '可樂', '汽水'], price: 35, attr: 'heavy', synonyms: ['水', '礦泉水', '純水', '茶裏王', '原萃', '御茶園', '可樂', '雪碧', '寶礦力', '舒跑', '麥香'] },
+      { keywords: ['香蕉', '蘋果', '芭樂', '水果', '青菜', '高麗菜', '雞蛋', '蛋'], price: 65, attr: 'normal', synonyms: ['香蕉', '蘋果', '芭樂', '水果', '蔬菜', '高麗菜', '雞蛋', '洗選蛋', '蛋'] }
+    ];
+
+    const DEFAULT_FALLBACK_PRICE = 60;
+
+    // ==========================================
+    // 2. 應用程式狀態 (State)
+    // ==========================================
+    let state = {
+      currentStep: 1,
+      campusId: 'baoshan',
+      budget: 1000,
+      transportId: 'scooter',
+      storeId: 'pxmart_jinde',
+      items: [
+        { id: 'item_init_1', name: '泡麵', price: 85, qty: 1, attr: 'normal', checked: false, isEstimated: false },
+        { id: 'item_init_2', name: '保久乳', price: 115, qty: 1, attr: 'heavy', checked: false, isEstimated: false },
+        { id: 'item_init_3', name: '冷凍水餃', price: 129, qty: 1, attr: 'frozen', checked: false, isEstimated: false }
+      ]
+    };
+
+    let historyRecords = [];
+
+    let lastOcrCheckSession = {
+      itemIds: [],
+      itemNames: [],
+      rawText: ''
+    };
+
+    // GPS 與地圖狀態
+    let gpsState = {
+      status: 'initializing',
+      lat: null,
+      lng: null,
+      accuracy: null,
+      watchId: null,
+      hasAlertedGeofence: false
+    };
+
+    let leafletMap = null;
+    let userMarker = null;
+    let userAccuracyCircle = null;
+    let storeMarker = null;
+    let geofenceCircle = null;
+
+    // ==========================================
+    // 3. 初始化與本地儲存 (LocalStorage)
+    // ==========================================
+    function initApp() {
+      loadFromStorage();
+      renderAll();
+      lucide.createIcons();
+      startImmediateGpsTracking();
+    }
+
+    function loadFromStorage() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          state = { ...state, ...parsed };
+          if (!CAMPUSES[state.campusId]) state.campusId = 'baoshan';
+          if (!Array.isArray(state.items)) state.items = [];
+        }
+        const savedHist = localStorage.getItem(HISTORY_KEY);
+        if (savedHist) {
+          historyRecords = JSON.parse(savedHist) || [];
+        }
+      } catch (e) {
+        console.warn('讀取本機儲存失敗:', e);
+      }
+    }
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.warn('儲存設定失敗:', e);
+      }
+    }
+
+    function saveHistoryToStorage() {
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(historyRecords));
+      } catch (e) {
+        console.warn('儲存歷史紀錄失敗:', e);
+      }
+    }
+
+    function getActiveCampus() {
+      return CAMPUSES[state.campusId] || CAMPUSES.baoshan;
+    }
+
+    function getActiveTransport() {
+      return TRANSPORTS.find(t => t.id === state.transportId) || TRANSPORTS[0];
+    }
+
+    function getActiveStore() {
+      return STORES.find(s => s.id === state.storeId) || STORES[0];
+    }
+
+    // ==========================================
+    // 4. Toast 提示通知系統
+    // ==========================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const colors = {
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-700 text-white border-rose-600',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-bold leading-relaxed fade-in ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-6px)';
+        toast.style.transition = 'all 0.25s ease';
+        setTimeout(() => toast.remove(), 260);
+      }, 3200);
+    }
+
+    // ==========================================
+    // 5. 四步驟切換與手機底部導覽列
+    // ==========================================
+    function goToStep(stepNum) {
+      state.currentStep = Math.min(4, Math.max(1, stepNum));
+      saveToStorage();
+
+      // 切換內容面板
+      for (let i = 1; i <= 4; i++) {
+        const panel = document.getElementById(`step-content-${i}`);
+        const tab = document.getElementById(`step-tab-${i}`);
+        const num = document.getElementById(`step-num-${i}`);
+
+        if (i === state.currentStep) {
+          panel.classList.remove('hidden');
+          tab.className = 'step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center bg-brand-50 text-brand-800 ring-1 ring-brand-200';
+          num.className = 'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold bg-brand-600 text-white';
+        } else {
+          panel.classList.add('hidden');
+          tab.className = 'step-tab group flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2 px-1 sm:px-3 rounded-xl transition-all text-center text-slate-500 hover:bg-slate-100';
+          num.className = 'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold bg-slate-200 text-slate-600';
+        }
+      }
+
+      // 進入各步驟時的動態渲染
+      if (state.currentStep === 2) {
+        renderStep2TransportAndStores();
+      } else if (state.currentStep === 3) {
+        renderStep3RouteGuide();
+      } else if (state.currentStep === 4) {
+        renderStep4PracticalMode();
+      }
+
+      updateMobileBottomBar();
+      lucide.createIcons();
+    }
+
+    function handleMobilePrev() {
+      if (state.currentStep > 1) {
+        goToStep(state.currentStep - 1);
+      }
+    }
+
+    function handleMobileNext() {
+      if (state.currentStep < 4) {
+        goToStep(state.currentStep + 1);
+      } else {
+        goToStep(1);
+      }
+    }
+
+    function updateMobileBottomBar() {
+      const prevBtn = document.getElementById('mobile-prev-btn');
+      const nextText = document.getElementById('mobile-next-text');
+      const titleEl = document.getElementById('mobile-bar-title');
+      const subEl = document.getElementById('mobile-bar-subtitle');
+
+      const stepTitles = {
+        1: '第 1 步 · 清單與預算',
+        2: '第 2 步 · 交通與商家',
+        3: '第 3 步 · 路線與指引',
+        4: '第 4 步 · 導航與核對'
+      };
+
+      titleEl.textContent = stepTitles[state.currentStep];
+
+      const total = calculateTotalAmount();
+      const checkedCount = state.items.filter(i => i.checked).length;
+
+      if (state.currentStep === 1) {
+        subEl.textContent = `總計 $${total.toLocaleString()} / 預算 $${state.budget.toLocaleString()}`;
+        prevBtn.classList.add('opacity-40', 'pointer-events-none');
+        nextText.textContent = '下一步';
+      } else if (state.currentStep === 2) {
+        subEl.textContent = `${getActiveTransport().icon} ${getActiveStore().name.slice(0, 8)}...`;
+        prevBtn.classList.remove('opacity-40', 'pointer-events-none');
+        nextText.textContent = '下一步';
+      } else if (state.currentStep === 3) {
+        subEl.textContent = `共 ${state.items.length} 項商品 · 依序拿取`;
+        prevBtn.classList.remove('opacity-40', 'pointer-events-none');
+        nextText.textContent = '出門實戰';
+      } else {
+        subEl.textContent = `已買 ${checkedCount} / ${state.items.length} 項`;
+        prevBtn.classList.remove('opacity-40', 'pointer-events-none');
+        nextText.textContent = '回清單';
+      }
+    }
+
+    // ==========================================
+    // 6. 第一步功能：雙校區設定、預算、估價字典與備忘錄匯入
+    // ==========================================
+    function lookupItemEstimate(itemName) {
+      const clean = itemName.trim().toLowerCase();
+      for (const entry of PRICE_DICTIONARY) {
+        if (entry.keywords.some(kw => clean.includes(kw.toLowerCase()))) {
+          return {
+            matched: true,
+            price: entry.price,
+            attr: entry.attr,
+            isEstimated: false
+          };
+        }
+      }
+      let fallbackAttr = 'normal';
+      if (/冷凍|冰|雪糕|水餃|湯圓/.test(clean)) {
+        fallbackAttr = 'frozen';
+      } else if (/瓶|罐|桶|箱|公升|ml|kg|公斤|米|油|飲|乳|奶|精/.test(clean)) {
+        fallbackAttr = 'heavy';
+      }
+      return {
+        matched: false,
+        price: DEFAULT_FALLBACK_PRICE,
+        attr: fallbackAttr,
+        isEstimated: true
+      };
+    }
+
+    function parseMemoToken(rawToken) {
+      let text = rawToken
+        .replace(/^[\s\-•*·▪▫✅☑️☐✓✔\d+.、)）]+/, '')
+        .trim();
+
+      if (!text) return null;
+
+      let qty = 1;
+      const suffixMatch = text.match(/[\s]*[xX×*＊]\s*(\d+)\s*$/) ||
+                          text.match(/[\s]+(\d+)\s*(?:個|瓶|包|串|盒|罐|袋|條|支|組|入|顆|份)?\s*$/) ||
+                          text.match(/(\d+)\s*(?:個|瓶|包|串|盒|罐|袋|條|支|組|入|顆|份)\s*$/) ||
+                          text.match(/[（(]\s*(\d+)\s*[)）]\s*$/);
+
+      if (suffixMatch) {
+        qty = Math.max(1, parseInt(suffixMatch[1], 10) || 1);
+        text = text.slice(0, suffixMatch.index).trim();
+      } else {
+        const prefixMatch = text.match(/^(\d+)\s*(?:個|瓶|包|串|盒|罐|袋|條|支|組|入|顆|份|x|X|×|\*)\s*(.+)$/);
+        if (prefixMatch) {
+          qty = Math.max(1, parseInt(prefixMatch[1], 10) || 1);
+          text = prefixMatch[2].trim();
+        }
+      }
+
+      if (!text) return null;
+
+      const estimate = lookupItemEstimate(text);
+      return {
+        name: text,
+        qty,
+        price: estimate.price,
+        attr: estimate.attr,
+        isEstimated: estimate.isEstimated
+      };
+    }
+
+    function handleMemoImport() {
+      const textarea = document.getElementById('memo-import-input');
+      const rawText = textarea.value.trim();
+
+      if (!rawText) {
+        showToast('請先在上方文字框貼上或輸入備忘錄清單！', 'warning');
+        textarea.focus();
+        return;
+      }
+
+      const primaryTokens = rawText.split(/[\n\r、,，;；]+/);
+      const finalTokens = [];
+
+      primaryTokens.forEach(chunk => {
+        const trimmed = chunk.trim();
+        if (!trimmed) return;
+        const spaceParts = trimmed.split(/\s+/);
+        if (spaceParts.length > 1) {
+          let buffer = '';
+          spaceParts.forEach(part => {
+            if (!buffer) {
+              buffer = part;
+            } else if (/^[xX×*＊]?\d+(?:個|瓶|包|串|盒|罐|袋|條|支|組|入|顆|份)?$/.test(part)) {
+              buffer += ' ' + part;
+            } else {
+              finalTokens.push(buffer);
+              buffer = part;
+            }
+          });
+          if (buffer) finalTokens.push(buffer);
+        } else {
+          finalTokens.push(trimmed);
+        }
+      });
+
+      let addedCount = 0;
+      let mergedCount = 0;
+      let estimatedCount = 0;
+
+      finalTokens.forEach(token => {
+        const parsed = parseMemoToken(token);
+        if (!parsed) return;
+
+        const existing = state.items.find(i => i.name.toLowerCase() === parsed.name.toLowerCase());
+        if (existing) {
+          existing.qty += parsed.qty;
+          mergedCount++;
+        } else {
+          state.items.unshift({
+            id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            name: parsed.name,
+            price: parsed.price,
+            qty: parsed.qty,
+            attr: parsed.attr,
+            checked: false,
+            isEstimated: parsed.isEstimated
+          });
+          addedCount++;
+          if (parsed.isEstimated) estimatedCount++;
+        }
+      });
+
+      if (addedCount === 0 && mergedCount === 0) {
+        showToast('未能解析出有效商品名稱，請檢查輸入格式', 'warning');
+        return;
+      }
+
+      textarea.value = '';
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+
+      const estHint = estimatedCount > 0 ? `（其中 ${estimatedCount} 項無內建定價，已標記「估」）` : '';
+      showToast(`✨ 成功匯入 ${addedCount} 項${mergedCount > 0 ? `、合併 ${mergedCount} 項` : ''}${estHint}`, 'success');
+    }
+
+    function handleAddItem(event) {
+      event.preventDefault();
+      const nameInput = document.getElementById('new-item-name');
+      const priceInput = document.getElementById('new-item-price');
+      const qtyInput = document.getElementById('new-item-qty');
+      const attrInput = document.getElementById('new-item-attr');
+
+      const name = nameInput.value.trim();
+      const rawPrice = priceInput.value.trim();
+      const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+      const selectedAttr = attrInput.value;
+
+      if (!name) return;
+
+      const estimate = lookupItemEstimate(name);
+      const hasManualPrice = rawPrice !== '' && parseInt(rawPrice, 10) > 0;
+      const finalPrice = hasManualPrice ? parseInt(rawPrice, 10) : estimate.price;
+      const isEstimated = hasManualPrice ? false : estimate.isEstimated;
+      const finalAttr = selectedAttr === 'auto' ? estimate.attr : selectedAttr;
+
+      state.items.unshift({
+        id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        name,
+        price: finalPrice,
+        qty,
+        attr: finalAttr,
+        checked: false,
+        isEstimated
+      });
+
+      nameInput.value = '';
+      priceInput.value = '';
+      qtyInput.value = '1';
+      attrInput.value = 'auto';
+
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      showToast(`已新增「${name}」${isEstimated ? '（已套用預設估價）' : ''}`, 'success');
+    }
+
+    function selectCampus(campusId) {
+      if (!CAMPUSES[campusId]) return;
+      state.campusId = campusId;
+      saveToStorage();
+      renderStep1CampusUI();
+      updateHeaderBadges();
+      if (state.currentStep === 2) renderStep2TransportAndStores();
+      showToast(`已切換起點為：${CAMPUSES[campusId].name}`, 'info');
+    }
+
+    function renderStep1CampusUI() {
+      const campus = getActiveCampus();
+      ['baoshan', 'jinde'].forEach(id => {
+        const btn = document.getElementById(`btn-campus-${id}`);
+        const chk = document.getElementById(`check-campus-${id}`);
+        if (state.campusId === id) {
+          btn.className = 'p-3.5 rounded-xl border-2 border-brand-600 bg-brand-50/60 text-brand-900 text-left transition-all flex flex-col justify-between gap-1.5';
+          chk.classList.remove('hidden');
+          chk.classList.add('flex');
+        } else {
+          btn.className = 'p-3.5 rounded-xl border-2 border-slate-200 bg-white hover:border-slate-300 text-slate-600 text-left transition-all flex flex-col justify-between gap-1.5';
+          chk.classList.add('hidden');
+          chk.classList.remove('flex');
+        }
+      });
+
+      document.getElementById('campus-address-text').textContent = campus.address;
+      document.getElementById('campus-coords-text').textContent = `校區座標：${campus.lat.toFixed(4)}, ${campus.lng.toFixed(4)}`;
+    }
+
+    function updateBudget(val) {
+      const num = Math.max(0, parseInt(val, 10) || 0);
+      state.budget = num;
+      saveToStorage();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+    }
+
+    function calculateTotalAmount() {
+      return state.items.reduce((sum, item) => sum + (item.price * item.qty), 0);
+    }
+
+    function renderBudgetSection() {
+      const total = calculateTotalAmount();
+      const budget = state.budget;
+      const diff = budget - total;
+      const pct = budget > 0 ? Math.min(100, Math.round((total / budget) * 100)) : (total > 0 ? 100 : 0);
+
+      document.getElementById('budget-input').value = budget;
+      document.getElementById('total-amount-display').textContent = `$${total.toLocaleString()}`;
+      document.getElementById('budget-limit-display').textContent = `$${budget.toLocaleString()}`;
+      document.getElementById('budget-percent-text').textContent = `${budget > 0 ? Math.round((total / budget) * 100) : 0}%`;
+
+      const bar = document.getElementById('budget-progress-bar');
+      const banner = document.getElementById('budget-status-banner');
+      const statusText = document.getElementById('budget-status-text');
+
+      bar.style.width = `${pct}%`;
+
+      if (total <= budget) {
+        bar.className = 'h-full bg-emerald-500 transition-all duration-300 rounded-full';
+        banner.className = 'rounded-xl p-3 text-xs font-bold flex items-center justify-between bg-emerald-50 text-emerald-700 border border-emerald-200';
+        statusText.textContent = `✅ 控制在預算內（剩餘 $${diff.toLocaleString()}）`;
+      } else {
+        bar.className = 'h-full bg-rose-500 transition-all duration-300 rounded-full';
+        banner.className = 'rounded-xl p-3 text-xs font-bold flex items-center justify-between bg-rose-50 text-rose-700 border border-rose-200';
+        statusText.textContent = `⚠️ 超出預算警告（超支 $${Math.abs(diff).toLocaleString()}）`;
+      }
+    }
+
+    function updateHeaderBadges() {
+      const campus = getActiveCampus();
+      const total = calculateTotalAmount();
+      document.getElementById('header-campus-badge').textContent = `${campus.emoji} ${campus.shortName}`;
+      document.getElementById('header-budget-badge').textContent = `$${total.toLocaleString()} / $${state.budget.toLocaleString()}`;
+    }
+
+    function applyPreset(presetKey) {
+      const presetItems = PRESETS[presetKey];
+      if (!presetItems) return;
+
+      let addedCount = 0;
+      let mergedCount = 0;
+
+      presetItems.forEach(p => {
+        const existing = state.items.find(item => item.name === p.name);
+        if (existing) {
+          existing.qty += p.qty;
+          mergedCount++;
+        } else {
+          state.items.push({
+            id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            name: p.name,
+            price: p.price,
+            qty: p.qty,
+            attr: p.attr,
+            checked: false,
+            isEstimated: false
+          });
+          addedCount++;
+        }
+      });
+
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      showToast(`已代入組合（新增 ${addedCount} 項${mergedCount > 0 ? `，合併 ${mergedCount} 項數量` : ''}）`, 'success');
+    }
+
+    function clearAllItems() {
+      if (state.items.length === 0) return;
+      state.items = [];
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      showToast('已清空目前採買清單', 'info');
+    }
+
+    function changeItemQty(id, delta) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      item.qty = Math.max(1, item.qty + delta);
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+    }
+
+    function deleteItem(id) {
+      const target = state.items.find(i => i.id === id);
+      state.items = state.items.filter(i => i.id !== id);
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      if (target) showToast(`已刪除「${target.name}」`, 'info');
+    }
+
+    function openEditModal(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      document.getElementById('edit-item-id').value = item.id;
+      document.getElementById('edit-item-name').value = item.name;
+      document.getElementById('edit-item-price').value = item.price;
+      document.getElementById('edit-item-qty').value = item.qty;
+      document.getElementById('edit-item-attr').value = item.attr;
+      document.getElementById('edit-modal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    function saveEditedItem(event) {
+      event.preventDefault();
+      const id = document.getElementById('edit-item-id').value;
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+
+      const newPrice = Math.max(1, parseInt(document.getElementById('edit-item-price').value, 10) || 1);
+      if (newPrice !== item.price) {
+        item.isEstimated = false;
+      }
+
+      item.name = document.getElementById('edit-item-name').value.trim();
+      item.price = newPrice;
+      item.qty = Math.max(1, parseInt(document.getElementById('edit-item-qty').value, 10) || 1);
+      item.attr = document.getElementById('edit-item-attr').value;
+
+      saveToStorage();
+      closeEditModal();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      showToast(`已更新「${item.name}」`, 'success');
+    }
+
+    function renderShoppingList() {
+      const container = document.getElementById('shopping-list-container');
+      document.getElementById('item-count-badge').textContent = `${state.items.length} 項商品`;
+
+      if (state.items.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-10 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300">
+            <div class="text-3xl mb-2">🛒</div>
+            <p class="text-sm font-bold text-slate-600">目前採買清單是空的</p>
+            <p class="text-xs text-slate-400 mt-1">可直接貼上備忘錄一鍵匯入，或使用下方手動單筆新增！</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.items.map(item => {
+        const attrInfo = ATTRIBUTES[item.attr] || ATTRIBUTES.normal;
+        const subtotal = item.price * item.qty;
+        const estBadge = item.isEstimated
+          ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold ml-1" title="無內建市場精確價格，系統預設估價，點擊右側鉛筆可修改">估</span>`
+          : '';
+        return `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-white hover:bg-slate-50/80 border border-slate-200 rounded-xl transition-all shadow-2xs">
+            <div class="flex items-start sm:items-center gap-3">
+              <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${attrInfo.badgeClass}">
+                ${attrInfo.icon} ${attrInfo.label}
+              </span>
+              <div>
+                <div class="font-bold text-sm text-slate-800 flex items-center flex-wrap">
+                  <span>${escapeHtml(item.name)}</span>
+                  ${estBadge}
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">單價 $${item.price} × ${item.qty} = <strong class="text-slate-700">$${subtotal}</strong></div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+              <div class="inline-flex items-center bg-slate-100 rounded-xl p-0.5 border border-slate-200">
+                <button type="button" onclick="changeItemQty('${item.id}', -1)" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white text-slate-700 font-bold transition-colors" title="減少數量">-</button>
+                <span class="w-8 text-center text-xs font-extrabold text-slate-800">${item.qty}</span>
+                <button type="button" onclick="changeItemQty('${item.id}', 1)" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white text-slate-700 font-bold transition-colors" title="增加數量">+</button>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="openEditModal('${item.id}')" class="p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-xl transition-colors" title="編輯品項">
+                  <i data-lucide="pencil" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="deleteItem('${item.id}')" class="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-colors" title="刪除品項">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    // 歷史紀錄管理
+    function saveCurrentToHistory() {
+      if (state.items.length === 0) {
+        showToast('清單是空的，無法保存為歷史紀錄', 'warning');
+        return;
+      }
+      const now = new Date();
+      const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const total = calculateTotalAmount();
+
+      historyRecords.unshift({
+        id: 'hist_' + Date.now(),
+        timestamp: timeStr,
+        campusName: getActiveCampus().name,
+        totalAmount: total,
+        items: JSON.parse(JSON.stringify(state.items))
+      });
+
+      saveHistoryToStorage();
+      renderHistoryList();
+      showToast('已成功保存為歷史紀錄！', 'success');
+    }
+
+    function toggleHistoryDrawer() {
+      const drawer = document.getElementById('history-drawer');
+      drawer.classList.toggle('hidden');
+      renderHistoryList();
+    }
+
+    function renderHistoryList() {
+      document.getElementById('history-count').textContent = historyRecords.length;
+      const container = document.getElementById('history-list-container');
+      if (!container) return;
+
+      if (historyRecords.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">尚無歷史紀錄，點擊上方「💾 保存為歷史紀錄」即可建立備份。</p>`;
+        return;
+      }
+
+      container.innerHTML = historyRecords.map(rec => `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-white rounded-xl border border-slate-200 text-xs">
+          <div>
+            <div class="font-bold text-slate-800">📅 ${rec.timestamp} · ${rec.campusName || '彰師大寶山校區'}</div>
+            <div class="text-slate-500 mt-0.5">共 ${rec.items.length} 項商品 · 總計 $${rec.totalAmount.toLocaleString()}</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="loadHistoryRecord('${rec.id}')" class="px-3 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-lg">載入清單</button>
+            <button type="button" onclick="deleteHistoryRecord('${rec.id}')" class="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-lg">刪除</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function loadHistoryRecord(histId) {
+      const rec = historyRecords.find(r => r.id === histId);
+      if (!rec) return;
+      state.items = JSON.parse(JSON.stringify(rec.items)).map(i => ({ ...i, checked: false }));
+      saveToStorage();
+      renderShoppingList();
+      renderBudgetSection();
+      updateHeaderBadges();
+      updateMobileBottomBar();
+      showToast(`已載入 ${rec.timestamp} 的採買清單`, 'success');
+    }
+
+    function deleteHistoryRecord(histId) {
+      historyRecords = historyRecords.filter(r => r.id !== histId);
+      saveHistoryToStorage();
+      renderHistoryList();
+      showToast('已刪除該筆歷史紀錄', 'info');
+    }
+
+    // ==========================================
+    // 7. 第二步功能：交通工具與周邊賣場媒合
+    // ==========================================
+    function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+      const R = 6371000;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLng = (lng2 - lng1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLng / 2) * Math.sin(dLng / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function selectTransport(transportId) {
+      state.transportId = transportId;
+      saveToStorage();
+      renderStep2TransportAndStores();
+      updateMobileBottomBar();
+    }
+
+    function selectStore(storeId) {
+      state.storeId = storeId;
+      gpsState.hasAlertedGeofence = false;
+      saveToStorage();
+      renderStep2TransportAndStores();
+      updateMobileBottomBar();
+      showToast(`已選定目標賣場：${getActiveStore().name}`, 'success');
+    }
+
+    function renderStep2TransportAndStores() {
+      const campus = getActiveCampus();
+      const activeTransport = getActiveTransport();
+
+      document.getElementById('step2-origin-label').textContent = `${campus.emoji} ${campus.name}`;
+      document.getElementById('step2-transport-label').textContent = `${activeTransport.icon} ${activeTransport.name}`;
+
+      // 渲染交通工具卡片
+      const tGrid = document.getElementById('transport-cards-grid');
+      tGrid.innerHTML = TRANSPORTS.map(t => {
+        const isSelected = t.id === state.transportId;
+        return `
+          <button type="button" onclick="selectTransport('${t.id}')"
+            class="p-4 rounded-2xl border-2 text-left transition-all flex flex-col justify-between gap-2 ${isSelected ? 'border-brand-600 bg-brand-50/70 shadow-xs' : 'border-slate-200 bg-white hover:border-slate-300'}">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">${t.icon}</span>
+              ${isSelected ? '<span class="w-5 h-5 rounded-full bg-brand-600 text-white text-xs flex items-center justify-center font-bold">✓</span>' : ''}
+            </div>
+            <div>
+              <div class="font-bold text-sm text-slate-800">${t.name}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${t.desc}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      // 渲染周邊賣場卡片（計算距離與山路係數預估時間）
+      const sGrid = document.getElementById('store-cards-grid');
+      sGrid.innerHTML = STORES.map(store => {
+        const isSelected = store.id === state.storeId;
+        const straightMeters = calculateDistanceMeters(campus.lat, campus.lng, store.lat, store.lng);
+        // 實際道路繞行係數 (寶山山路繞行較多約 1.38 倍，進德平地約 1.25 倍)
+        const roadKm = (straightMeters / 1000) * (campus.isMountain ? 1.38 : 1.25);
+        const estMinutes = Math.max(3, Math.round((roadKm / activeTransport.speedKmh) * 60 + activeTransport.bufferMin));
+
+        return `
+          <button type="button" onclick="selectStore('${store.id}')"
+            class="p-4 rounded-2xl border-2 text-left transition-all flex flex-col justify-between gap-3 ${isSelected ? 'border-accent-500 bg-accent-50/40 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300'}">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <span class="text-[11px] font-bold text-slate-400">${store.area}</span>
+                  <h3 class="font-bold text-base text-slate-800 mt-0.5">${store.name}</h3>
+                </div>
+                <div class="text-right shrink-0">
+                  <span class="inline-block px-2.5 py-1 rounded-lg text-xs font-extrabold ${isSelected ? 'bg-accent-600 text-white' : 'bg-slate-100 text-slate-700'}">
+                    約 ${estMinutes} 分鐘
+                  </span>
+                  <div class="text-[11px] text-slate-400 mt-0.5">路程約 ${roadKm.toFixed(1)} km</div>
+                </div>
+              </div>
+              <p class="text-xs text-slate-600 mt-2 leading-relaxed">${store.desc}</p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div class="flex flex-wrap gap-1.5">
+                ${store.tags.map(tag => `<span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${tag}</span>`).join('')}
+              </div>
+              <span class="text-xs font-bold ${isSelected ? 'text-accent-600' : 'text-slate-400'}">
+                ${isSelected ? '✅ 目前選定' : '點擊選擇 →'}
+              </span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 8. 第三步功能：店內最佳拿取順序與動線指引
+    // ==========================================
+    function toggleItemCheckedFromTimeline(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      item.checked = !item.checked;
+      saveToStorage();
+      renderStep3RouteGuide();
+      updateMobileBottomBar();
+    }
+
+    function renderStep3RouteGuide() {
+      const store = getActiveStore();
+      document.getElementById('step3-store-name').textContent = store.name;
+
+      // 公車提醒橫幅
+      const busBanner = document.getElementById('bus-reminder-banner');
+      if (state.transportId === 'bus') {
+        busBanner.classList.remove('hidden');
+      } else {
+        busBanner.classList.add('hidden');
+      }
+
+      const container = document.getElementById('picking-timeline-container');
+      const order = ['normal', 'heavy', 'frozen'];
+
+      container.innerHTML = order.map((attrKey, idx) => {
+        const attr = ATTRIBUTES[attrKey];
+        const groupItems = state.items.filter(i => (i.attr || 'normal') === attrKey);
+
+        const itemsHtml = groupItems.length === 0
+          ? `<p class="text-xs text-slate-400 italic py-1">目前清單中無此屬性商品</p>`
+          : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+              ${groupItems.map(item => `
+                <button type="button" onclick="toggleItemCheckedFromTimeline('${item.id}')"
+                  class="flex items-center justify-between p-2.5 rounded-xl border text-left transition-all ${item.checked ? 'bg-emerald-50/80 border-emerald-300 text-slate-400 line-through' : 'bg-white border-slate-200 hover:border-brand-300 text-slate-800'}">
+                  <span class="text-xs font-bold flex items-center gap-2">
+                    <span>${item.checked ? '✅' : '⬜'}</span>
+                    <span>${escapeHtml(item.name)}</span>
+                  </span>
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 no-underline">×${item.qty}</span>
+                </button>
+              `).join('')}
+            </div>`;
+
+        return `
+          <div class="relative">
+            <span class="absolute -left-[33px] sm:-left-[41px] top-1 w-6 h-6 rounded-full bg-brand-600 text-white text-xs font-extrabold flex items-center justify-center shadow-xs">
+              ${idx + 1}
+            </span>
+            <div class="p-4 rounded-2xl border ${attr.stepColor}">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-bold text-sm sm:text-base">${attr.icon} ${attr.stepTitle}</h3>
+                <span class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-white/80">${groupItems.length} 項</span>
+              </div>
+              <p class="text-xs opacity-85 mt-1">${attr.stepDesc}</p>
+              ${itemsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 9. 第四步功能：即時 GPS 導航、1km 防漏警戒圈與核對清單
+    // ==========================================
+    function startImmediateGpsTracking() {
+      const dot = document.getElementById('header-gps-dot');
+      const text = document.getElementById('header-gps-text');
+      const retryBtn = document.getElementById('header-gps-retry-btn');
+
+      if (!('geolocation' in navigator)) {
+        gpsState.status = 'unsupported';
+        dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+        text.textContent = '⚠️ 瀏覽器不支援 GPS';
+        updateGpsDashboardUI();
+        return;
+      }
+
+      if (gpsState.watchId !== null) {
+        navigator.geolocation.clearWatch(gpsState.watchId);
+      }
+
+      gpsState.status = 'tracking';
+      dot.className = 'w-2 h-2 rounded-full bg-amber-300 animate-pulse';
+      text.textContent = '📡 GPS 定位中...';
+      retryBtn.classList.add('hidden');
+
+      gpsState.watchId = navigator.geolocation.watchPosition(
+        pos => {
+          gpsState.status = 'active';
+          gpsState.lat = pos.coords.latitude;
+          gpsState.lng = pos.coords.longitude;
+          gpsState.accuracy = Math.round(pos.coords.accuracy || 0);
+
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          text.textContent = `📡 GPS 已連線 (±${gpsState.accuracy}m)`;
+          retryBtn.classList.add('hidden');
+
+          updateGpsDashboardUI();
+          updateMapMarkers();
+          updateGeofenceStatus();
+        },
+        err => {
+          gpsState.status = 'error';
+          dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+          text.textContent = '⚠️ 無法取得 GPS';
+          retryBtn.classList.remove('hidden');
+          updateGpsDashboardUI(err.message);
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 5000,
+          timeout: 15000
+        }
+      );
+    }
+
+    function updateGpsDashboardUI(errMsg = '') {
+      const hwStatus = document.getElementById('gps-hardware-status');
+      const accBadge = document.getElementById('gps-accuracy-badge');
+      const guidance = document.getElementById('gps-guidance-text');
+      if (!hwStatus) return;
+
+      if (gpsState.status === 'active') {
+        hwStatus.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span> 即時 GPS 座標追蹤中`;
+        accBadge.textContent = `精準度：±${gpsState.accuracy} 公尺`;
+        guidance.textContent = `目前座標：${gpsState.lat.toFixed(5)}, ${gpsState.lng.toFixed(5)}。進入目標賣場 1 公里內將自動檢查未買清單。`;
+      } else if (gpsState.status === 'error') {
+        hwStatus.innerHTML = `<span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> GPS 定位權限未開啟或訊號受阻`;
+        accBadge.textContent = `精準度：無法取得`;
+        guidance.textContent = `請確認手機/瀏覽器已允許「位置資訊」權限（${errMsg || '定位逾時或被拒絕'}），亦可直接點擊右側開啟 Google Maps 外部導航。`;
+      }
+    }
+
+    function renderStep4PracticalMode() {
+      const store = getActiveStore();
+      document.getElementById('map-target-store-name').textContent = store.name;
+      document.getElementById('google-maps-link').href = `https://www.google.com/maps/dir/?api=1&destination=${store.lat},${store.lng}&travelmode=driving`;
+
+      initOrUpdateLeafletMap();
+      updateGpsDashboardUI();
+      updateGeofenceStatus();
+      renderPracticalChecklist();
+    }
+
+    function initOrUpdateLeafletMap() {
+      const store = getActiveStore();
+      const campus = getActiveCampus();
+      const centerLat = gpsState.lat || store.lat;
+      const centerLng = gpsState.lng || store.lng;
+
+      if (!leafletMap) {
+        leafletMap = L.map('map').setView([centerLat, centerLng], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(leafletMap);
+      } else {
+        setTimeout(() => leafletMap.invalidateSize(), 120);
+      }
+
+      updateMapMarkers();
+    }
+
+    function updateMapMarkers() {
+      if (!leafletMap) return;
+      const store = getActiveStore();
+
+      // 目標賣場圖釘與 1 公里警戒圈
+      if (storeMarker) leafletMap.removeLayer(storeMarker);
+      if (geofenceCircle) leafletMap.removeLayer(geofenceCircle);
+
+      const storeIcon = L.divIcon({
+        className: '',
+        html: `<div style="width:20px;height:20px;background:#e11d48;border:3px solid #fff;border-radius:9999px;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10]
+      });
+
+      storeMarker = L.marker([store.lat, store.lng], { icon: storeIcon })
+        .addTo(leafletMap)
+        .bindPopup(`<strong>${store.name}</strong><br/>1km 防漏警戒中心`);
+
+      geofenceCircle = L.circle([store.lat, store.lng], {
+        radius: 1000,
+        color: '#e11d48',
+        weight: 2,
+        fillColor: '#f43f5e',
+        fillOpacity: 0.12
+      }).addTo(leafletMap);
+
+      // 使用者真實 GPS 藍點
+      if (gpsState.lat && gpsState.lng) {
+        if (userMarker) leafletMap.removeLayer(userMarker);
+        if (userAccuracyCircle) leafletMap.removeLayer(userAccuracyCircle);
+
+        const userIcon = L.divIcon({
+          className: '',
+          html: `<div class="gps-dot-pulse" style="width:18px;height:18px;background:#2563eb;border:3px solid #fff;border-radius:9999px;"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        });
+
+        userMarker = L.marker([gpsState.lat, gpsState.lng], { icon: userIcon })
+          .addTo(leafletMap)
+          .bindPopup('📍 您的目前位置');
+
+        userAccuracyCircle = L.circle([gpsState.lat, gpsState.lng], {
+          radius: Math.max(15, gpsState.accuracy || 20),
+          color: '#3b82f6',
+          weight: 1,
+          fillColor: '#60a5fa',
+          fillOpacity: 0.18
+        }).addTo(leafletMap);
+      }
+    }
+
+    function recenterMap() {
+      if (!leafletMap) return;
+      const store = getActiveStore();
+      if (gpsState.lat && gpsState.lng) {
+        const bounds = L.latLngBounds([[gpsState.lat, gpsState.lng], [store.lat, store.lng]]);
+        leafletMap.fitBounds(bounds.pad(0.25));
+      } else {
+        leafletMap.setView([store.lat, store.lng], 15);
+      }
+    }
+
+    function updateGeofenceStatus() {
+      const store = getActiveStore();
+      const distDisplay = document.getElementById('live-distance-display');
+      const statusPill = document.getElementById('geofence-status-pill');
+      const alertBanner = document.getElementById('geofence-alert-banner');
+      if (!distDisplay) return;
+
+      const uncheckedItems = state.items.filter(i => !i.checked);
+
+      if (!gpsState.lat || !gpsState.lng) {
+        distDisplay.textContent = '等待 GPS 定位...';
+        statusPill.textContent = '尚未取得座標';
+        statusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600';
+        alertBanner.classList.add('hidden');
+        return;
+      }
+
+      const meters = Math.round(calculateDistanceMeters(gpsState.lat, gpsState.lng, store.lat, store.lng));
+      distDisplay.textContent = meters >= 1000 ? `${(meters / 1000).toFixed(2)} 公里` : `${meters} 公尺`;
+
+      if (meters <= 1000) {
+        statusPill.textContent = '🚨 已進入 1km 警戒圈';
+        statusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700';
+
+        alertBanner.classList.remove('hidden');
+        if (uncheckedItems.length > 0) {
+          alertBanner.className = 'rounded-2xl p-4 sm:p-5 border-2 border-rose-500 bg-rose-50 text-rose-900 alert-pulse transition-all';
+          alertBanner.innerHTML = `
+            <div class="flex items-start gap-3">
+              <span class="text-2xl">🚨</span>
+              <div>
+                <h3 class="font-extrabold text-sm sm:text-base text-rose-800">防漏警報：您已進入「${store.name}」1 公里範圍內！</h3>
+                <p class="text-xs sm:text-sm text-rose-700 mt-1">
+                  目前仍有 <strong>${uncheckedItems.length} 項</strong>商品尚未購買：<span class="font-bold underline">${escapeHtml(uncheckedItems.map(i => i.name).join('、'))}</span>，離開前請記得確認！
+                </p>
+              </div>
+            </div>
+          `;
+        } else if (state.items.length > 0) {
+          alertBanner.className = 'rounded-2xl p-4 sm:p-5 border-2 border-emerald-500 bg-emerald-50 text-emerald-900 transition-all';
+          alertBanner.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="text-2xl">🎉</span>
+              <div>
+                <h3 class="font-extrabold text-sm sm:text-base text-emerald-800">太棒了！清單上的所有商品都已買齊！</h3>
+                <p class="text-xs text-emerald-700 mt-0.5">回程騎車上八卦山請留意載重平衡與行車安全。</p>
+              </div>
+            </div>
+          `;
+        }
+      } else {
+        statusPill.textContent = '📍 警戒圈外（>1km）';
+        statusPill.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        alertBanner.classList.add('hidden');
+      }
+    }
+
+    function toggleChecklistItem(id) {
+      const item = state.items.find(i => i.id === id);
+      if (!item) return;
+      item.checked = !item.checked;
+      saveToStorage();
+      renderPracticalChecklist();
+      updateGeofenceStatus();
+      updateMobileBottomBar();
+    }
+
+    function resetAllChecked() {
+      state.items.forEach(i => { i.checked = false; });
+      dismissOcrInsuranceBanner();
+      saveToStorage();
+      renderPracticalChecklist();
+      updateGeofenceStatus();
+      updateMobileBottomBar();
+      showToast('已重設所有商品為未購買狀態', 'info');
+    }
+
+    function renderPracticalChecklist() {
+      const container = document.getElementById('practical-checklist-container');
+      const totalItems = state.items.length;
+      const checkedItems = state.items.filter(i => i.checked);
+      const checkedCount = checkedItems.length;
+      const totalAmount = calculateTotalAmount();
+      const checkedAmount = checkedItems.reduce((sum, i) => sum + (i.price * i.qty), 0);
+      const pct = totalItems > 0 ? Math.round((checkedCount / totalItems) * 100) : 0;
+
+      document.getElementById('checklist-progress-badge').textContent = `已買 ${checkedCount} / 總數 ${totalItems}`;
+      document.getElementById('checked-amount-display').textContent = `$${checkedAmount.toLocaleString()}`;
+      document.getElementById('checklist-total-display').textContent = `$${totalAmount.toLocaleString()}`;
+      document.getElementById('checklist-progress-bar').style.width = `${pct}%`;
+
+      if (totalItems === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">目前清單無商品，請先至第一步新增採買項目。</p>`;
+        return;
+      }
+
+      // 未買的排前面，已買的排後面
+      const sorted = [...state.items].sort((a, b) => Number(a.checked) - Number(b.checked));
+
+      container.innerHTML = sorted.map(item => {
+        const attrInfo = ATTRIBUTES[item.attr] || ATTRIBUTES.normal;
+        return `
+          <button type="button" onclick="toggleChecklistItem('${item.id}')"
+            class="w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border text-left transition-all ${item.checked ? 'bg-slate-50 border-slate-200 opacity-65' : 'bg-white hover:bg-brand-50/30 border-slate-200 shadow-2xs'}">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-6 h-6 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 ${item.checked ? 'bg-emerald-500 text-white' : 'border-2 border-slate-300 bg-white'}">
+                ${item.checked ? '✓' : ''}
+              </span>
+              <div class="min-w-0">
+                <div class="font-bold text-sm truncate ${item.checked ? 'line-through text-slate-400' : 'text-slate-800'}">
+                  ${escapeHtml(item.name)}
+                </div>
+                <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5">
+                  <span>${attrInfo.icon} ${attrInfo.label}</span>
+                  <span>·</span>
+                  <span>$${item.price} × ${item.qty}</span>
+                </div>
+              </div>
+            </div>
+            <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg shrink-0 ${item.checked ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700'}">
+              $${(item.price * item.qty).toLocaleString()}
+            </span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 10. 泛稱收據 OCR 辨識、同義詞比對與誤判保險提示橫幅
+    // ==========================================
+    function closeOcrPanel() {
+      document.getElementById('ocr-panel').classList.add('hidden');
+    }
+
+    function toggleOcrRawPanel() {
+      const panel = document.getElementById('ocr-panel');
+      const resultBox = document.getElementById('ocr-result-box');
+      panel.classList.remove('hidden');
+      resultBox.classList.remove('hidden');
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function dismissOcrInsuranceBanner() {
+      document.getElementById('ocr-insurance-banner').classList.add('hidden');
+    }
+
+    function undoLastOcrCheck() {
+      if (!lastOcrCheckSession.itemIds || lastOcrCheckSession.itemIds.length === 0) return;
+
+      let restoredCount = 0;
+      lastOcrCheckSession.itemIds.forEach(id => {
+        const item = state.items.find(i => i.id === id);
+        if (item && item.checked) {
+          item.checked = false;
+          restoredCount++;
+        }
+      });
+
+      const restoredNames = [...lastOcrCheckSession.itemNames];
+      lastOcrCheckSession.itemIds = [];
+      lastOcrCheckSession.itemNames = [];
+
+      dismissOcrInsuranceBanner();
+      saveToStorage();
+      renderPracticalChecklist();
+      updateGeofenceStatus();
+      updateMobileBottomBar();
+      showToast(`已一鍵復原 ${restoredCount} 項商品（${restoredNames.join('、')}）為未購買狀態`, 'info');
+    }
+
+    function matchAndCheckItemsFromText(ocrText) {
+      const cleanOcr = ocrText.replace(/\s+/g, '').toLowerCase();
+      const newlyCheckedItems = [];
+
+      state.items.forEach(item => {
+        if (item.checked) return;
+
+        const baseName = item.name
+          .replace(/[0-9a-zA-Z]+(入|ml|g|kg|l|包|瓶|罐|串|顆|盒|抽|張)?/gi, '')
+          .trim()
+          .toLowerCase();
+        const fullNameClean = item.name.replace(/\s+/g, '').toLowerCase();
+
+        let candidateTerms = [fullNameClean];
+        if (baseName.length >= 2) candidateTerms.push(baseName);
+
+        PRICE_DICTIONARY.forEach(entry => {
+          const hitKeyword = entry.keywords.some(kw =>
+            fullNameClean.includes(kw.toLowerCase()) || (baseName.length >= 2 && kw.toLowerCase().includes(baseName))
+          );
+          if (hitKeyword && entry.synonyms) {
+            entry.synonyms.forEach(syn => candidateTerms.push(syn.toLowerCase()));
+          }
+        });
+
+        let isMatch = candidateTerms.some(term => term.length >= 2 && cleanOcr.includes(term));
+
+        if (!isMatch && baseName.length >= 2) {
+          for (let i = 0; i <= baseName.length - 2; i++) {
+            const sub = baseName.slice(i, i + 2);
+            if (cleanOcr.includes(sub)) {
+              isMatch = true;
+              break;
+            }
+          }
+        }
+
+        if (isMatch) {
+          item.checked = true;
+          newlyCheckedItems.push(item);
+        }
+      });
+
+      if (newlyCheckedItems.length > 0) {
+        saveToStorage();
+        renderPracticalChecklist();
+        updateGeofenceStatus();
+        updateMobileBottomBar();
+      }
+
+      return newlyCheckedItems;
+    }
+
+    async function handleReceiptUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const panel = document.getElementById('ocr-panel');
+      const statusTitle = document.getElementById('ocr-status-title');
+      const progressBar = document.getElementById('ocr-progress-bar');
+      const resultBox = document.getElementById('ocr-result-box');
+      const rawTextEl = document.getElementById('ocr-raw-text');
+      const matchSummaryEl = document.getElementById('ocr-match-summary');
+      const insuranceBanner = document.getElementById('ocr-insurance-banner');
+      const insuranceItemsEl = document.getElementById('ocr-insurance-items');
+
+      panel.classList.remove('hidden');
+      resultBox.classList.add('hidden');
+      progressBar.style.width = '10%';
+      statusTitle.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-600"></i> 正在載入繁體中文＋英文 OCR 語言模型...`;
+      lucide.createIcons();
+
+      try {
+        const worker = await Tesseract.createWorker('chi_tra+eng', 1, {
+          logger: m => {
+            if (m.status === 'recognizing text') {
+              const pct = Math.round(m.progress * 100);
+              progressBar.style.width = `${Math.max(20, pct)}%`;
+              statusTitle.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-brand-600"></i> 正在辨識收據明細文字... (${pct}%)`;
+            }
+          }
+        });
+
+        const ret = await worker.recognize(file);
+        await worker.terminate();
+
+        const text = ret.data.text || '';
+        progressBar.style.width = '100%';
+        statusTitle.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i> 收據 OCR 文字辨識完成！`;
+        resultBox.classList.remove('hidden');
+        rawTextEl.textContent = text.trim() || '(未能從照片中辨識出清晰文字，請對準明細並保持光線充足後重拍)';
+
+        const matchedItems = matchAndCheckItemsFromText(text);
+        if (matchedItems.length > 0) {
+          const matchedNames = matchedItems.map(i => i.name);
+
+          lastOcrCheckSession = {
+            itemIds: matchedItems.map(i => i.id),
+            itemNames: matchedNames,
+            rawText: text
+          };
+          insuranceItemsEl.textContent = matchedNames.join('、');
+          insuranceBanner.classList.remove('hidden');
+          panel.classList.add('hidden');
+
+          matchSummaryEl.innerHTML = `已透過泛稱同義詞庫自動劃掉 <strong>${matchedItems.length}</strong> 項已購商品：<br/><span class="font-bold underline">${escapeHtml(matchedNames.join('、'))}</span>`;
+          showToast(`🎉 收據比對成功！已自動劃掉 ${matchedItems.length} 項商品`, 'success');
+        } else {
+          insuranceBanner.classList.add('hidden');
+          matchSummaryEl.textContent = '收據文字中未偵測到與目前「待購買清單」相符的品名，您也可以直接點擊下方清單手動打勾。';
+          showToast('收據辨識完成，未發現新的可勾選品項', 'info');
+        }
+      } catch (err) {
+        console.error('OCR 辨識錯誤:', err);
+        statusTitle.innerHTML = `<i data-lucide="alert-circle" class="w-4 h-4 text-rose-600"></i> 收據辨識發生錯誤，請確認網路連線正常（首次需下載繁中語言包）或手動勾選。`;
+        showToast('OCR 辨識失敗，請檢查網路連線後重試', 'error');
+      } finally {
+        event.target.value = '';
+        lucide.createIcons();
+      }
+    }
+
+    // ==========================================
+    // 11. 輔助函式與全局渲染
+    // ==========================================
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function renderAll() {
+      renderStep1CampusUI();
+      renderBudgetSection();
+      renderShoppingList();
+      renderHistoryList();
+      updateHeaderBadges();
+      goToStep(state.currentStep || 1);
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
